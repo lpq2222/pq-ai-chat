@@ -1,7 +1,6 @@
 ﻿const http = require('http')
 const https = require('https')
 const dotenv = require('dotenv')
-const { hostname } = require('os')
 
 //加载.env里的变量
 dotenv.config()
@@ -79,7 +78,34 @@ function handleStreamRequest(messages, res) {
     }
 
     const aliReq = https.request(options, (aliRes) => {
+        if(aliRes.statusCode!==200) {
+            res.writeHead(aliRes.statusCode, {'Content-Type': 'application/json'})
+            aliRes.pipe(res)
+            return
+        }
         
+        //设置发往前端的响应头(SSE流式协议)
+        res.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            'Connection': 'keep-alive'
+        })
+
+        console.log('--- 正在连接阿里云，开始转发流 ---')
+
+        aliRes.pipe(res)
     })
 
+    //处理请求错误，防止后端崩溃
+    aliReq.on('error', (err) => {
+        console.log('连接阿里云出错', err)
+        res.end(`data: {"error":"AI 连接服务失败"}\n\n`)
+    })
+
+    aliReq.write(requestData)
+    aliReq.end()
 }
+
+server.listen(PORT,()=>{
+    console.log(`后端服务已启动`);
+})
