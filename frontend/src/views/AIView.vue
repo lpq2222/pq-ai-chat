@@ -1,7 +1,28 @@
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
-import { ChatDotRound, Refresh } from '@element-plus/icons-vue'
+import { ref, onMounted, nextTick, watch, computed } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useSpeechRecognition } from '../composables/useSpeechRecognition'
+
+// 语音识别
+const { isSupported: speechSupported, isListening, interimText, error: speechError, start: startSpeech, stop: stopSpeech } = useSpeechRecognition()
+
+const onSpeechResult = (text) => {
+  inputMessage.value = (inputMessage.value + text).trim()
+}
+const toggleVoice = () => {
+  if (!speechSupported) {
+    ElMessage.warning('当前浏览器不支持语音输入')
+    return
+  }
+  if (isListening.value) {
+    stopSpeech()
+  } else {
+    startSpeech(onSpeechResult)
+  }
+}
+watch(speechError, (err) => {
+  if (err) ElMessage.warning(err)
+})
 
 // 对话消息列表
 const messages = ref([
@@ -15,6 +36,8 @@ const messages = ref([
 
 // 输入框内容
 const inputMessage = ref('')
+// 有文字时显示发送按钮，无文字时显示语音按钮
+const hasInput = computed(() => inputMessage.value.trim().length > 0)
 
 // 对话区域引用
 const chatContainer = ref(null)
@@ -189,26 +212,51 @@ onMounted(() => {
 
 
     
-    <!-- 输入区域 -->
+    <!-- 输入区域：Gemini 风格，一个动态按钮 -->
     <div class="input-area">
-      <el-input
-        v-model="inputMessage"
-        placeholder="请输入消息..."
-        @keyup.enter="sendMessage"
-        :disabled="isGenerating"
-        type="textarea"
-        :rows="3"
-        resize="none"
-      />
-      <el-button
-        type="primary"
-        @click="sendMessage"
-        :disabled="isGenerating || !inputMessage.trim()"
-        :icon="isGenerating ? Refresh : ChatDotRound"
-        :loading="isGenerating"
-      >
-        {{ isGenerating ? '生成中...' : '发送' }}
-      </el-button>
+      <div class="input-wrapper">
+        <el-input
+          v-model="inputMessage"
+          placeholder="请输入消息..."
+          @keyup.enter="sendMessage"
+          :disabled="isGenerating"
+          type="textarea"
+          :rows="3"
+          resize="none"
+          class="chat-input"
+        />
+        <div class="input-actions">
+          <button
+            v-if="hasInput && !isListening"
+            type="button"
+            class="action-btn send-btn"
+            :disabled="isGenerating"
+            title="发送"
+            @click="sendMessage"
+          >
+            <svg class="send-icon" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+            </svg>
+          </button>
+          <button
+            v-else
+            type="button"
+            class="action-btn voice-btn"
+            :class="{ active: isListening }"
+            :disabled="isGenerating"
+            :title="isListening ? '点击停止' : '语音输入'"
+            @click="toggleVoice"
+          >
+            <svg class="mic-icon" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5-3c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div v-if="isListening" class="voice-feedback">
+        <span class="voice-dot"></span>
+        正在聆听… {{ interimText }}
+      </div>
     </div>
   </div>
 </template>
@@ -330,35 +378,147 @@ onMounted(() => {
 
 
 .input-area {
-  padding: 20px;
+  padding: 16px 24px 24px;
   background-color: #fff;
-  border-top: 1px solid #e8e8e8;
+  border-top: 1px solid #f0f0f0;
   width: 100%;
   box-sizing: border-box;
 }
 
+/* Gemini 风格：大圆角白框 + 浅阴影，整体一个框 */
+.input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+  min-height: 56px;
+  padding: 12px 12px 12px 20px;
+  margin-bottom: 8px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 24px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+.input-wrapper:focus-within {
+  border-color: #d1d5db;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.input-wrapper .chat-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  margin-left: 8px;
+  padding-bottom: 2px;
+}
+
+.action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background 0.2s, opacity 0.2s, transform 0.15s;
+}
+.action-btn:hover:not(:disabled) {
+  transform: scale(1.05);
+}
+.action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 发送按钮：Gemini 风格 - 深灰圆 + 白色纸飞机 */
+.send-btn {
+  background: #1f2937;
+  color: #fff;
+}
+.send-btn:hover:not(:disabled) {
+  background: #374151;
+}
+
+/* 语音按钮：浅灰圆 + 麦克风，与框内风格统一 */
+.voice-btn {
+  background: #f3f4f6;
+  color: #6b7280;
+}
+.voice-btn:hover:not(:disabled) {
+  background: #e5e7eb;
+  color: #0284c7;
+}
+.voice-btn.active {
+  background: #0284c7;
+  color: #fff;
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+.mic-icon,
+.send-icon {
+  width: 22px;
+  height: 22px;
+}
+
+@keyframes voice-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+
+.voice-feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: #666;
+  background: #f5f5f5;
+  border-radius: 8px;
+}
+
+.voice-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #0284c7;
+  animation: voice-dot 1s ease-in-out infinite;
+}
+
+@keyframes voice-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(1.2); }
+}
+
+/* 输入框与 Gemini 框融为一体：无边框、无自带圆角 */
 .input-area :deep(.el-textarea__inner) {
-  border-radius: 12px;
-  border-color: #e8e8e8;
+  border: none;
+  border-radius: 0;
   resize: none;
   font-size: 15px;
+  line-height: 1.5;
+  padding: 8px 0 0 0;
+  padding-right: 8px;
+  background: transparent;
+  box-shadow: none;
 }
-
-.input-area :deep(.el-button) {
-  margin-top: 12px;
-  border-radius: 12px;
-  padding: 8px 24px;
-  font-size: 15px;
-  background-color: #0284c7;
-  border: none;
+.input-area :deep(.el-textarea__inner:focus) {
+  box-shadow: none;
 }
-
-.input-area :deep(.el-button:hover) {
-  background-color: #0ea5e9;
+.input-area :deep(.el-input__wrapper) {
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
 }
-
-.input-area :deep(.el-button.is-disabled) {
-  background-color: #93c5fd;
-  cursor: not-allowed;
+.input-area :deep(.el-textarea__inner::placeholder) {
+  color: #9ca3af;
 }
 </style>
