@@ -4,28 +4,32 @@ import { ElMessage } from 'element-plus'
 import MessageList from '../components/chat/MessageList.vue'
 import ChatBox from '../components/chat/ChatBox.vue'
 import VoiceRecorder from '../components/chat/VoiceRecorder.vue'
+import { useChatHistory } from '../composables/useChatHistory'
 
-// 对话消息列表
-const messages = ref([
-  {
-    id: 1,
-    role: 'assistant',
-    content: '你好！我是你的AI助手，有什么可以帮助你的吗？',
-    timestamp: new Date().toLocaleString()
-  }
-])
+// 对话历史 Context：会话列表 + 当前消息，与 localStorage 同步
+const {
+  sessions,
+  currentSessionId,
+  currentMessages,
+  loadSession,
+  deleteSession,
+  createNewSession,
+  saveCurrent
+} = useChatHistory()
+
+// 展示用：当前会话即 currentMessages，无需单独 messages ref
+const messages = currentMessages
 
 // 输入框内容（ChatBox v-model）
 const inputMessage = ref('')
 const hasInput = computed(() => inputMessage.value.trim().length > 0)
 
-// 语音状态（由 VoiceRecorder 上报，用于动态按钮与 footer 展示）
+// 语音状态（由 VoiceRecorder 上报）
 const voiceState = ref({ isListening: false, interimText: '', error: null })
 
 // 是否正在生成回复
 const isGenerating = ref(false)
 
-// 语音转写结果追加到输入框
 function onTranscript(text) {
   inputMessage.value = (inputMessage.value + text).trim()
 }
@@ -33,7 +37,15 @@ function onVoiceError(err) {
   if (err) ElMessage.warning(err)
 }
 
-// 发送消息（ChatBox 只负责触发，业务逻辑在页面层）
+// 格式化会话时间
+function formatSessionTime(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const now = new Date()
+  const isToday = d.toDateString() === now.toDateString()
+  return isToday ? d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('zh-CN')
+}
+
 async function sendMessage() {
   if (!inputMessage.value.trim() || isGenerating.value) return
 
@@ -45,6 +57,7 @@ async function sendMessage() {
   }
   messages.value.push(userMessage)
   inputMessage.value = ''
+  saveCurrent()
   isGenerating.value = true
 
   try {
@@ -90,15 +103,43 @@ async function sendMessage() {
     ElMessage.error('获取AI回复失败，请稍后重试')
   } finally {
     isGenerating.value = false
+    saveCurrent()
   }
 }
 </script>
 
 <template>
   <div class="chat-container">
-    <MessageList :messages="messages" :show-typing="isGenerating" />
+    <!-- 左侧：历史对话列表（Context：sessions + load/delete/new） -->
+    <aside class="chat-history">
+      <button type="button" class="history-btn new-chat" @click="createNewSession">
+        <span class="icon">+</span>
+        新建对话
+      </button>
+      <div class="history-list">
+        <button
+          v-for="s in sessions"
+          :key="s.id"
+          type="button"
+          class="history-item"
+          :class="{ active: s.id === currentSessionId }"
+          @click="loadSession(s.id)"
+        >
+          <span class="history-title">{{ s.title }}</span>
+          <span class="history-time">{{ formatSessionTime(s.updatedAt) }}</span>
+          <span
+            class="history-delete"
+            title="删除"
+            @click.stop="deleteSession(s.id)"
+          >×</span>
+        </button>
+      </div>
+    </aside>
 
-    <div class="input-area">
+    <div class="chat-main">
+      <MessageList :messages="messages" :show-typing="isGenerating" />
+
+      <div class="input-area">
       <ChatBox
         v-model="inputMessage"
         :disabled="isGenerating"
@@ -136,16 +177,121 @@ async function sendMessage() {
         </template>
       </ChatBox>
     </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .chat-container {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   height: 100%;
   width: 100%;
   background-color: #f5f5f5;
+}
+
+.chat-history {
+  width: 220px;
+  flex-shrink: 0;
+  padding: 12px;
+  background: #fff;
+  border-right: 1px solid #eee;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-btn.new-chat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px dashed #ccc;
+  border-radius: 10px;
+  background: #fafafa;
+  cursor: pointer;
+  font-size: 14px;
+  color: #555;
+}
+.history-btn.new-chat:hover {
+  border-color: #0284c7;
+  color: #0284c7;
+  background: #f0f9ff;
+}
+.history-btn .icon {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.history-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.history-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  color: #333;
+  position: relative;
+}
+.history-item:hover {
+  background: #f5f5f5;
+}
+.history-item.active {
+  background: #e0f2fe;
+  color: #0284c7;
+}
+.history-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-time {
+  font-size: 11px;
+  color: #999;
+}
+.history-delete {
+  opacity: 0;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: #999;
+  font-size: 16px;
+  line-height: 1;
+}
+.history-item:hover .history-delete {
+  opacity: 1;
+}
+.history-delete:hover {
+  color: #dc2626;
+  background: #fee2e2;
+}
+
+.chat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
 }
 
 .input-area {
