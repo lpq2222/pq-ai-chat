@@ -1,9 +1,13 @@
 <script setup>
 import { ref, computed } from 'vue'
+import { RecycleScroller } from 'vue-virtual-scroller'
+import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 import MessageList from '../components/chat/MessageList.vue'
 import ChatBox from '../components/chat/ChatBox.vue'
 import VoiceRecorder from '../components/chat/VoiceRecorder.vue'
 import { useChatHistory } from '../composables/useChatHistory'
+
+const HISTORY_ITEM_HEIGHT = 56
 
 // 对话历史 Context：会话列表 + 当前消息，与 localStorage 同步
 const {
@@ -133,23 +137,29 @@ async function sendMessage() {
 
       <div class="sidebar-history">
         <div class="sidebar-history-title">历史对话</div>
-        <div class="history-list">
-          <button
-            v-for="s in sortedSessions"
-            :key="s.id"
-            type="button"
-            class="history-item"
-            :class="{ active: s.id === currentSessionId }"
-            @click="loadSession(s.id)"
+        <div class="history-list-wrap">
+          <RecycleScroller
+            v-slot="{ item: s }"
+            class="history-scroller"
+            :items="sortedSessions"
+            :item-size="HISTORY_ITEM_HEIGHT"
+            key-field="id"
           >
-            <span class="history-title">{{ s.title }}</span>
-            <span class="history-time">{{ formatSessionTime(s.updatedAt) }}</span>
-            <span
-              class="history-delete"
-              title="删除"
-              @click.stop="deleteSession(s.id)"
-            >×</span>
-          </button>
+            <button
+              type="button"
+              class="history-item"
+              :class="{ active: s.id === currentSessionId }"
+              @click="loadSession(s.id)"
+            >
+              <span class="history-title">{{ s.title }}</span>
+              <span class="history-time">{{ formatSessionTime(s.updatedAt) }}</span>
+              <span
+                class="history-delete"
+                title="删除"
+                @click.stop="deleteSession(s.id)"
+              >×</span>
+            </button>
+          </RecycleScroller>
         </div>
       </div>
     </aside>
@@ -280,13 +290,22 @@ async function sendMessage() {
   padding: 0 4px;
 }
 
-.history-list {
+.history-list-wrap {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  position: relative;
+}
+
+.history-scroller {
+  height: 100%;
+}
+
+/* vue-virtual-scroller 默认会加 .vue-recycle-scroller__item-wrapper，保证每项高度一致 */
+.history-scroller :deep(.vue-recycle-scroller__item-view) {
+  padding: 4px 0;
+}
+.history-scroller :deep(.vue-recycle-scroller__item-view):first-child {
+  padding-top: 0;
 }
 
 .history-item {
@@ -294,6 +313,9 @@ async function sendMessage() {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  width: 100%;
+  height: 100%;
+  min-height: 48px;
   padding: 10px 12px;
   border: none;
   border-radius: 10px;
@@ -303,6 +325,7 @@ async function sendMessage() {
   font-size: 13px;
   color: #333;
   position: relative;
+  box-sizing: border-box;
 }
 .history-item:hover {
   background: #eeeef0;
