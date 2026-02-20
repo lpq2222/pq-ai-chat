@@ -1,6 +1,5 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { ElMessage } from 'element-plus'
 import MessageList from '../components/chat/MessageList.vue'
 import ChatBox from '../components/chat/ChatBox.vue'
 import VoiceRecorder from '../components/chat/VoiceRecorder.vue'
@@ -19,6 +18,15 @@ const {
 
 // 展示用：当前会话即 currentMessages，无需单独 messages ref
 const messages = currentMessages
+
+// 历史对话按更新时间倒序，最新的在最上面
+const sortedSessions = computed(() => {
+  return [...sessions.value].sort((a, b) => {
+    const t1 = new Date(a.updatedAt || 0).getTime()
+    const t2 = new Date(b.updatedAt || 0).getTime()
+    return t2 - t1
+  })
+})
 
 // 输入框内容（ChatBox v-model）
 const inputMessage = ref('')
@@ -110,29 +118,39 @@ async function sendMessage() {
 
 <template>
   <div class="chat-container">
-    <!-- 左侧：历史对话列表（Context：sessions + load/delete/new） -->
-    <aside class="chat-history">
-      <button type="button" class="history-btn new-chat" @click="createNewSession">
-        <span class="icon">+</span>
-        新建对话
+    <aside class="chat-sidebar">
+      <button type="button" class="sidebar-new-chat" @click="createNewSession">
+        <svg class="icon-pencil" viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+        <span>新对话</span>
       </button>
-      <div class="history-list">
-        <button
-          v-for="s in sessions"
-          :key="s.id"
-          type="button"
-          class="history-item"
-          :class="{ active: s.id === currentSessionId }"
-          @click="loadSession(s.id)"
-        >
-          <span class="history-title">{{ s.title }}</span>
-          <span class="history-time">{{ formatSessionTime(s.updatedAt) }}</span>
-          <span
-            class="history-delete"
-            title="删除"
-            @click.stop="deleteSession(s.id)"
-          >×</span>
-        </button>
+
+      <div class="sidebar-intro">
+        <div class="sidebar-intro-title">系统简介</div>
+        <p class="sidebar-intro-text">
+          本系统基于通义千问，支持多轮对话与语音输入；对话记录保存在本地，可随时回溯与删除。
+        </p>
+      </div>
+
+      <div class="sidebar-history">
+        <div class="sidebar-history-title">历史对话</div>
+        <div class="history-list">
+          <button
+            v-for="s in sortedSessions"
+            :key="s.id"
+            type="button"
+            class="history-item"
+            :class="{ active: s.id === currentSessionId }"
+            @click="loadSession(s.id)"
+          >
+            <span class="history-title">{{ s.title }}</span>
+            <span class="history-time">{{ formatSessionTime(s.updatedAt) }}</span>
+            <span
+              class="history-delete"
+              title="删除"
+              @click.stop="deleteSession(s.id)"
+            >×</span>
+          </button>
+        </div>
       </div>
     </aside>
 
@@ -190,38 +208,76 @@ async function sendMessage() {
   background-color: #f5f5f5;
 }
 
-.chat-history {
-  width: 220px;
+/* 左侧栏：豆包风格，浅灰背景 */
+.chat-sidebar {
+  width: 260px;
   flex-shrink: 0;
+  padding: 16px 12px;
+  background: #f7f8fa;
+  border-right: 1px solid #ebecef;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* 新对话：主按钮，浅蓝高亮 */
+.sidebar-new-chat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  border-radius: 12px;
+  background: #e8f4fc;
+  color: #0284c7;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 500;
+  transition: background 0.2s, color 0.2s;
+}
+.sidebar-new-chat:hover {
+  background: #cce7f7;
+  color: #0369a1;
+}
+.icon-pencil {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+/* 系统简介 */
+.sidebar-intro {
   padding: 12px;
+  border-radius: 12px;
   background: #fff;
-  border-right: 1px solid #eee;
+  border: 1px solid #ebecef;
+}
+.sidebar-intro-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+  margin-bottom: 8px;
+}
+.sidebar-intro-text {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #6b7280;
+  margin: 0;
+}
+
+/* 历史对话区域 */
+.sidebar-history {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-
-.history-btn.new-chat {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px dashed #ccc;
-  border-radius: 10px;
-  background: #fafafa;
-  cursor: pointer;
-  font-size: 14px;
-  color: #555;
-}
-.history-btn.new-chat:hover {
-  border-color: #0284c7;
-  color: #0284c7;
-  background: #f0f9ff;
-}
-.history-btn .icon {
-  font-size: 18px;
-  line-height: 1;
+.sidebar-history-title {
+  font-size: 12px;
+  color: #9ca3af;
+  padding: 0 4px;
 }
 
 .history-list {
@@ -249,10 +305,10 @@ async function sendMessage() {
   position: relative;
 }
 .history-item:hover {
-  background: #f5f5f5;
+  background: #eeeef0;
 }
 .history-item.active {
-  background: #e0f2fe;
+  background: #e8f4fc;
   color: #0284c7;
 }
 .history-title {
